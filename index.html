@@ -244,40 +244,6 @@
       box-shadow: 0 0 35px var(--primary), 0 0 70px var(--primary-glow);
     }
 
-    /* CONTRIBUTORS PANEL */
-    .contributors-panel {
-      width: min(92%, 850px); margin: 40px auto; 
-      background: rgba(6, 3, 14, 0.65); border: 1.5px solid var(--glass-border);
-      border-radius: 28px; padding: 40px; backdrop-filter: blur(30px);
-      box-shadow: 0 0 30px rgba(0,0,0,0.8), inset 0 0 25px rgba(0,240,255,0.05);
-      text-align: center;
-    }
-    .contributors-panel h2 {
-      font-size: 2.2rem; font-weight: 800; margin-top: 0; margin-bottom: 12px;
-      color: #fff; text-shadow: 0 0 15px var(--secondary-glow); letter-spacing: -0.5px;
-    }
-    .contrib-grid {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 24px; margin-top: 30px;
-    }
-    .contrib-card {
-      background: rgba(12, 5, 25, 0.6); border: 1.5px solid var(--glass-border);
-      padding: 28px 20px; border-radius: 22px; backdrop-filter: blur(15px);
-      transition: var(--transition); position: relative; overflow: hidden;
-    }
-    .contrib-card:hover {
-      border-color: var(--primary); transform: translateY(-5px) scale(1.02);
-      box-shadow: 0 0 25px var(--primary-glow);
-    }
-    .contrib-avatar {
-      width: 70px; height: 70px; border-radius: 50%; margin: 0 auto 16px auto;
-      background: linear-gradient(135deg, var(--primary), var(--secondary));
-      display: flex; align-items: center; justify-content: center;
-      font-weight: 800; font-size: 1.5rem; color: #fff;
-      box-shadow: 0 0 15px var(--primary-glow);
-    }
-    .contrib-name { font-weight: 800; font-size: 1.3rem; margin-bottom: 6px; color: #fff; text-shadow: 0 0 8px #fff; }
-    .contrib-role { font-size: 0.85rem; font-weight: 700; color: var(--secondary); letter-spacing: 1px; text-transform: uppercase; text-shadow: 0 0 8px var(--secondary-glow); }
-
     /* FOOTER & BOTTOM CONTROLS */
     .credits-section { text-align: center; margin-top: 100px; padding: 50px 20px; border-top: 1px solid var(--glass-border); background: rgba(2, 3, 5, 0.85); backdrop-filter: blur(20px); }
     .credits-section p { font-size: 0.85rem; opacity: 0.6; margin: 12px 0; max-width: 700px; margin-left: auto; margin-right: auto; line-height: 1.6; }
@@ -298,7 +264,7 @@
       .tag-badge { top: 8px; right: 8px; font-size: 8px; padding: 1px 6px; }
       .game-title { font-size: 0.9rem; margin-top: 5px; }
       header { padding-top: 30px; }
-      .donate-panel, .contributors-panel { padding: 24px; width: 94%; }
+      .donate-panel { padding: 24px; width: 94%; }
       .bottom-controls { width: 92%; bottom: 16px; }
       .panel { padding: 6px 12px; gap: 6px; width: 100%; }
       .bg-btn { padding: 6px 12px; font-size: 9px; }
@@ -326,7 +292,6 @@
     <div class="top-nav">
       <button class="nav-btn active" id="btnGames" onclick="switchTab('games')">GAMES</button>
       <button class="nav-btn" id="btnDonate" onclick="switchTab('donate')">DONATE</button>
-      <button class="nav-btn" id="btnContrib" onclick="switchTab('contributors')">CONTRIBUTORS</button>
     </div>
 
     <header>
@@ -363,26 +328,6 @@
           </div>
 
           <a href="https://buy.stripe.com/00w5kFa3U40ecrX83UdQQ00" target="_blank" rel="noopener noreferrer" class="donate-btn">Donate via Stripe</a>
-        </div>
-      </section>
-
-      <section id="contributorsSection" class="view-section">
-        <div class="contributors-panel">
-          <h2>NEBULA CONTRIBUTORS</h2>
-          <p>Meet the visionary minds, developers, and designers behind Nebula's performance and design engine.</p>
-          
-          <div class="contrib-grid">
-            <div class="contrib-card">
-              <div class="contrib-avatar">HK</div>
-              <div class="contrib-name">Harley K</div>
-              <div class="contrib-role">Nebula Expansion ideas / New updates</div>
-            </div>
-            <div class="contrib-card">
-              <div class="contrib-avatar">NK</div>
-              <div class="contrib-name">Neel K</div>
-              <div class="contrib-role">Nebula Game Updates</div>
-            </div>
-          </div>
         </div>
       </section>
     </main>
@@ -822,9 +767,6 @@
       } else if (view === 'donate') {
         document.getElementById('donateSection').classList.add('active-view');
         document.getElementById('btnDonate').classList.add('active');
-      } else if (view === 'contributors') {
-        document.getElementById('contributorsSection').classList.add('active-view');
-        document.getElementById('btnContrib').classList.add('active');
       }
     }
 
