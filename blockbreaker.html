@@ -34,6 +34,7 @@
             font-size: 1rem; 
             text-shadow: 0 0 10px var(--neon);
             padding: 0 5px;
+            gap: 8px;
         }
         
         #container { 
@@ -53,13 +54,13 @@
             z-index: 5;
         }
 
-        canvas { display: block; position: relative; z-index: 1; width: 100%; height: auto; }
+        canvas { display: block; position: relative; z-index: 1; width: 100%; height: 100%; }
 
         #overlay {
             position: absolute; top: 0; left: 0; width: 100%; height: 100%;
             background: rgba(5, 5, 5, 0.9); display: flex; flex-direction: column;
             align-items: center; justify-content: center; text-align: center;
-            z-index: 10; backdrop-filter: blur(6px);
+            z-index: 10; backdrop-filter: blur(6px); padding: 16px;
         }
 
         .btn-container { display: flex; gap: 15px; margin-top: 15px; }
@@ -76,14 +77,14 @@
         
         .boss-warning { 
             color: var(--red); animation: pulse 0.8s infinite alternate; 
-            text-shadow: 0 0 15px var(--red); display: none; margin: 0; font-size: 1rem;
-            font-weight: bold;
+            text-shadow: 0 0 15px var(--red); display: none; margin: 0; font-size: 0.9rem;
+            font-weight: bold; white-space: nowrap;
         }
         
         @keyframes pulse { 0% { opacity: 0.3; transform: scale(0.95); } 100% { opacity: 1; transform: scale(1.05); } }
 
         #instructions {
-            margin-top: 25px; font-size: 0.75rem; color: #888; max-width: 80%; line-height: 1.4;
+            margin-top: 25px; font-size: 0.75rem; color: #888; max-width: 85%; line-height: 1.4;
         }
     </style>
 </head>
@@ -117,8 +118,16 @@
         const bossWarning = document.getElementById('bossWarning');
         canvas.width = 480; canvas.height = 600;
 
+        const COLORS = {
+            neon: '#00f2ff',
+            pink: '#ff007f',
+            gold: '#f1c40f',
+            red: '#ff3333',
+            purple: '#9b59b6'
+        };
+
         let score = 0, lives = 3, level = 1, active = false, gameMode = 1;
-        let highScore = localStorage.getItem('blockBreakerHighScore') || 0;
+        let highScore = Number(localStorage.getItem('blockBreakerHighScore')) || 0;
         highDisp.innerText = highScore;
 
         let bricks = [], particles = [], balls = [], powerups = [], floatTexts = [];
@@ -129,17 +138,23 @@
         let shieldActive = false;
         let laserTimer = 0;
         let glitchTimer = 0;
+        let wideTimeoutId = null;
 
         const baseSpeed = 6;
         
-        const p1Paddle = { x: 200, y: 560, w: 80, h: 12, color: '#00f2ff', targetW: 80, prevX: 200 };
-        const p2Paddle = { x: 280, y: 560, w: 80, h: 12, color: '#ff007f', targetW: 80, prevX: 280 };
+        const p1Paddle = { x: 200, y: 560, w: 80, h: 12, color: COLORS.neon, baseW: 80, targetW: 80, prevX: 200 };
+        const p2Paddle = { x: 280, y: 560, w: 80, h: 12, color: COLORS.pink, baseW: 80, targetW: 80, prevX: 280 };
 
         const keys = { p1Left: false, p1Right: false, p2Left: false, p2Right: false };
         const keyboardSpeed = 9;
 
         function createBall(x, y, vx, vy, isAttached) {
             return { x, y, r: 6, vx, vy, speed: baseSpeed + (level * 0.35), attached: isAttached, trail: [] };
+        }
+
+        function setBallVelocity(ball, angleRad) {
+            ball.vx = Math.sin(angleRad) * ball.speed;
+            ball.vy = -Math.abs(Math.cos(angleRad) * ball.speed);
         }
 
         function triggerShake(duration, intensity) {
@@ -151,41 +166,88 @@
             floatTexts.push({ x, y, text, color, alpha: 1, vy: -1 });
         }
 
+        function createBossForLevel(lvl) {
+            const tier = Math.floor(lvl / 3);
+            if (tier === 1) {
+                return {
+                    name: 'VORTEX CORE',
+                    archetype: 'vortex',
+                    x: canvas.width / 2 - 90, y: 55, w: 180, h: 52,
+                    hp: 34 + lvl * 8, maxHp: 34 + lvl * 8,
+                    vx: 2.6 + lvl * 0.35, color: COLORS.red,
+                    attackTimer: 0, abilityTimer: 0, shielded: false
+                };
+            }
+            if (tier === 2) {
+                return {
+                    name: 'AEGIS WARDEN',
+                    archetype: 'aegis',
+                    x: canvas.width / 2 - 105, y: 55, w: 210, h: 58,
+                    hp: 48 + lvl * 10, maxHp: 48 + lvl * 10,
+                    vx: 2.2 + lvl * 0.3, color: COLORS.purple,
+                    attackTimer: 0, abilityTimer: 0, shielded: false
+                };
+            }
+            return {
+                name: 'OVERLORD PRIME',
+                archetype: 'overlord',
+                x: canvas.width / 2 - 115, y: 55, w: 230, h: 64,
+                hp: 62 + lvl * 12, maxHp: 62 + lvl * 12,
+                vx: 3.1 + lvl * 0.4, color: COLORS.pink,
+                attackTimer: 0, abilityTimer: 0, shielded: false
+            };
+        }
+
         function initLevel() {
             bricks = []; boss = null; pLasers = []; eLasers = []; powerups = []; floatTexts = [];
             bossWarning.style.display = 'none';
 
             if (level % 3 === 0) {
                 bossWarning.style.display = 'block';
-                boss = { 
-                    x: canvas.width/2 - 100, y: 50, w: 200, h: 60, 
-                    hp: 30 + (level * 8), maxHp: 30 + (level * 8), 
-                    vx: 2.5 + (level * 0.4), color: '#ff3333', attackTimer: 0 
-                };
+                boss = createBossForLevel(level);
+                createFloatingText(canvas.width / 2, 145, `${boss.name} INBOUND`, COLORS.red);
             } else {
                 const rows = Math.min(9, 4 + level), cols = 8, padding = 8, w = 50, h = 18;
                 const offsetLeft = (canvas.width - (cols * (w + padding) - padding)) / 2;
-                
-                for(let r=0; r<rows; r++) {
-                    for(let c=0; c<cols; c++) {
-                        let hpValue = Math.max(1, Math.floor(3 - r/2.5));
-                        let colorCode = '#f1c40f'; // Gold/yellow rows
-                        if (r < 2) colorCode = '#ff007f'; // Pink rows
-                        else if (r < 4) colorCode = '#00f2ff'; // Neon rows
-                        else if (r < 6) colorCode = '#9b59b6'; // Purple rows
+                const moveChance = Math.min(0.75, 0.2 + level * 0.08);
+                const levelHasMovingBlocks = Math.random() < moveChance;
+
+                for (let r = 0; r < rows; r++) {
+                    const rowMinX = 12;
+                    const rowMaxX = canvas.width - 12 - w;
+                    for (let c = 0; c < cols; c++) {
+                        let hpValue = Math.max(1, Math.floor(3 - r / 2.5));
+                        let colorCode = COLORS.gold;
+                        if (r < 2) colorCode = COLORS.pink;
+                        else if (r < 4) colorCode = COLORS.neon;
+                        else if (r < 6) colorCode = COLORS.purple;
+
+                        const isMoving = levelHasMovingBlocks && (r % 2 === 0) && (Math.random() < 0.55);
+                        const dir = (r % 4 < 2) ? 1 : -1;
+                        const speed = isMoving ? dir * (0.9 + Math.min(1.8, level * 0.14)) : 0;
 
                         bricks.push({ 
-                            x: offsetLeft + c * (w + padding), y: 60 + r * (h + padding), 
-                            w: w, h: h, hp: hpValue, maxHp: hpValue,
-                            color: colorCode
+                            x: offsetLeft + c * (w + padding),
+                            y: 60 + r * (h + padding), 
+                            w: w, h: h,
+                            hp: hpValue, maxHp: hpValue,
+                            color: colorCode,
+                            vx: speed,
+                            minX: rowMinX,
+                            maxX: rowMaxX,
+                            moving: isMoving
                         });
                     }
+                }
+
+                if (levelHasMovingBlocks) {
+                    createFloatingText(canvas.width / 2, 260, "MOVING BLOCKS DETECTED", COLORS.gold);
                 }
             }
         }
 
-        function spawnParticles(x, y, color, count=12) {
-            for(let i=0; i<count; i++) {
+        function spawnParticles(x, y, color, count = 12) {
+            for (let i = 0; i < count; i++) {
                 particles.push({
                     x, y, color, 
                     vx: (Math.random() - 0.5) * (Math.random() * 8 + 2), 
@@ -197,39 +259,119 @@
         }
 
         function spawnPowerup(x, y) {
-            if(Math.random() > 0.28) return; 
+            if (Math.random() > 0.28) return; 
             const types = ['W', 'M', 'L', 'S'];
             const type = types[Math.floor(Math.random() * types.length)];
             powerups.push({ x, y, w: 20, h: 20, type, vy: 2.5 });
         }
 
         function checkPaddlePowerup(p, pad) {
-            if(p.y + p.h > pad.y && p.x + p.w > pad.x && p.x < pad.x + pad.w) {
-                if(p.type === 'W') {
+            if (p.y + p.h > pad.y && p.y < pad.y + pad.h && p.x + p.w > pad.x && p.x < pad.x + pad.w) {
+                if (p.type === 'W') {
                     pad.targetW = 140; 
-                    createFloatingText(pad.x + pad.w/2, pad.y - 20, "WIDE PADDLE", 'var(--neon)');
-                    setTimeout(() => pad.targetW = 80, 10000);
-                } else if(p.type === 'M' && balls.length > 0) {
-                    let mb = balls[0];
-                    balls.push(createBall(mb.x, mb.y, mb.speed * 0.7, -mb.speed * 0.7, false));
-                    balls.push(createBall(mb.x, mb.y, -mb.speed * 0.7, -mb.speed * 0.7, false));
-                    createFloatingText(pad.x + pad.w/2, pad.y - 20, "MULTI-BALL", 'var(--pink)');
-                } else if(p.type === 'L') {
+                    createFloatingText(pad.x + pad.w / 2, pad.y - 20, "WIDE PADDLE", COLORS.neon);
+                    if (wideTimeoutId) clearTimeout(wideTimeoutId);
+                    wideTimeoutId = setTimeout(() => {
+                        p1Paddle.targetW = p1Paddle.baseW;
+                        p2Paddle.targetW = p2Paddle.baseW;
+                    }, 10000);
+                } else if (p.type === 'M' && balls.length > 0) {
+                    const sourceBall = balls.find(b => !b.attached) || balls[0];
+                    if (sourceBall.attached) {
+                        sourceBall.attached = false;
+                        setBallVelocity(sourceBall, (Math.random() - 0.5) * 0.8);
+                    }
+                    const b1 = createBall(sourceBall.x, sourceBall.y, 0, 0, false);
+                    const b2 = createBall(sourceBall.x, sourceBall.y, 0, 0, false);
+                    setBallVelocity(b1, 0.65);
+                    setBallVelocity(b2, -0.65);
+                    balls.push(b1, b2);
+                    createFloatingText(pad.x + pad.w / 2, pad.y - 20, "MULTI-BALL", COLORS.pink);
+                } else if (p.type === 'L') {
                     laserTimer = 400;
-                    createFloatingText(pad.x + pad.w/2, pad.y - 20, "LASERS ACTIVE", 'var(--red)');
-                } else if(p.type === 'S') {
+                    createFloatingText(pad.x + pad.w / 2, pad.y - 20, "LASERS ACTIVE", COLORS.red);
+                } else if (p.type === 'S') {
                     shieldActive = true;
-                    createFloatingText(pad.x + pad.w/2, pad.y - 20, "SHIELD CHARGED", 'var(--gold)');
+                    createFloatingText(pad.x + pad.w / 2, pad.y - 20, "SHIELD CHARGED", COLORS.gold);
                 }
                 score += 50; scoreEl.innerText = score;
-                spawnParticles(p.x + p.w/2, p.y + p.h/2, '#fff', 15);
+                spawnParticles(p.x + p.w / 2, p.y + p.h / 2, '#fff', 15);
                 return true;
             }
             return false;
         }
 
+        function updateBoss() {
+            if (!boss) return;
+
+            boss.x += boss.vx;
+            if (boss.x <= 8) {
+                boss.x = 8;
+                boss.vx = Math.abs(boss.vx);
+            } else if (boss.x + boss.w >= canvas.width - 8) {
+                boss.x = canvas.width - 8 - boss.w;
+                boss.vx = -Math.abs(boss.vx);
+            }
+
+            boss.attackTimer++;
+            boss.abilityTimer++;
+
+            const fireInterval = Math.max(24, 62 - level * 2);
+            if (boss.attackTimer >= fireInterval) {
+                boss.attackTimer = 0;
+                const centerX = boss.x + boss.w / 2;
+                const bottomY = boss.y + boss.h;
+
+                if (boss.archetype === 'vortex') {
+                    eLasers.push({ x: centerX - 24, y: bottomY, vx: -0.9, vy: 5.2, color: COLORS.red });
+                    eLasers.push({ x: centerX + 24, y: bottomY, vx: 0.9, vy: 5.2, color: COLORS.red });
+                } else if (boss.archetype === 'aegis') {
+                    eLasers.push({ x: boss.x + 28, y: bottomY, vx: 0, vy: 5.0, color: COLORS.purple });
+                    eLasers.push({ x: boss.x + boss.w - 28, y: bottomY, vx: 0, vy: 5.0, color: COLORS.purple });
+                } else {
+                    eLasers.push({ x: centerX, y: bottomY, vx: 0, vy: 6.0, color: COLORS.pink });
+                    eLasers.push({ x: centerX - 45, y: bottomY, vx: -1.4, vy: 5.5, color: COLORS.red });
+                    eLasers.push({ x: centerX + 45, y: bottomY, vx: 1.4, vy: 5.5, color: COLORS.red });
+                }
+            }
+
+            // Signature boss abilities
+            if (boss.archetype === 'vortex' && boss.abilityTimer >= 240) {
+                boss.abilityTimer = 0;
+                const warpX = 20 + Math.random() * (canvas.width - boss.w - 40);
+                spawnParticles(boss.x + boss.w / 2, boss.y + boss.h / 2, COLORS.red, 18);
+                boss.x = warpX;
+                spawnParticles(boss.x + boss.w / 2, boss.y + boss.h / 2, COLORS.neon, 18);
+                createFloatingText(boss.x + boss.w / 2, boss.y + boss.h + 18, "PHASE WARP!", COLORS.neon);
+            } else if (boss.archetype === 'aegis' && boss.abilityTimer >= 210) {
+                boss.abilityTimer = 0;
+                boss.shielded = !boss.shielded;
+                createFloatingText(
+                    boss.x + boss.w / 2,
+                    boss.y + boss.h + 18,
+                    boss.shielded ? "AEGIS SHIELD UP" : "AEGIS SHIELD DOWN",
+                    boss.shielded ? COLORS.neon : COLORS.gold
+                );
+            } else if (boss.archetype === 'overlord' && boss.abilityTimer >= 180) {
+                boss.abilityTimer = 0;
+                boss.vx *= -1;
+                eLasers.push({ x: Math.random() * (canvas.width - 20) + 10, y: boss.y + boss.h, vx: 0, vy: 6.2, color: COLORS.gold });
+                createFloatingText(boss.x + boss.w / 2, boss.y + boss.h + 18, "OVERLORD SURGE!", COLORS.pink);
+            }
+        }
+
         function update() {
-            if(!active) return;
+            if (!active) return;
+
+            const activeWidth = glitchTimer > 0 ? 45 : 80;
+            if (glitchTimer > 0) {
+                glitchTimer--;
+                p1Paddle.targetW = activeWidth;
+                p2Paddle.targetW = activeWidth;
+            } else if (p1Paddle.targetW === 45) {
+                p1Paddle.targetW = p1Paddle.baseW;
+                p2Paddle.targetW = p2Paddle.baseW;
+            }
 
             // Handle Input limits for Single & Multi-player modes
             if (gameMode === 1) {
@@ -249,49 +391,58 @@
                 if (p2Paddle.x + p2Paddle.w > canvas.width) p2Paddle.x = canvas.width - p2Paddle.w;
             }
 
-            // Powerup visual transformations
-            if (glitchTimer > 0) {
-                glitchTimer--;
-                p1Paddle.targetW = 45; p2Paddle.targetW = 45;
-            }
-            p1Paddle.w += (p1Paddle.targetW - p1Paddle.w) * 0.1;
-            p2Paddle.w += (p2Paddle.targetW - p2Paddle.w) * 0.1;
+            p1Paddle.w += (p1Paddle.targetW - p1Paddle.w) * 0.15;
+            p2Paddle.w += (p2Paddle.targetW - p2Paddle.w) * 0.15;
 
             if (laserTimer > 0) {
                 laserTimer--;
                 if (laserTimer % 18 === 0) {
-                    pLasers.push({ x: p1Paddle.x + 8, y: p1Paddle.y, vy: -11, color: '#00f2ff' });
-                    pLasers.push({ x: p1Paddle.x + p1Paddle.w - 12, y: p1Paddle.y, vy: -11, color: '#00f2ff' });
+                    pLasers.push({ x: p1Paddle.x + 8, y: p1Paddle.y, vy: -11, color: COLORS.neon });
+                    pLasers.push({ x: p1Paddle.x + p1Paddle.w - 12, y: p1Paddle.y, vy: -11, color: COLORS.neon });
                     if (gameMode === 2) {
-                        pLasers.push({ x: p2Paddle.x + 8, y: p2Paddle.y, vy: -11, color: '#ff007f' });
-                        pLasers.push({ x: p2Paddle.x + p2Paddle.w - 12, y: p2Paddle.y, vy: -11, color: '#ff007f' });
+                        pLasers.push({ x: p2Paddle.x + 8, y: p2Paddle.y, vy: -11, color: COLORS.pink });
+                        pLasers.push({ x: p2Paddle.x + p2Paddle.w - 12, y: p2Paddle.y, vy: -11, color: COLORS.pink });
                     }
                 }
-            } else if (glitchTimer <= 0) {
-                p1Paddle.targetW = 80; p2Paddle.targetW = 80;
+            }
+
+            // Move active moving bricks within safe bounds
+            for (let b of bricks) {
+                if (b.moving) {
+                    b.x += b.vx;
+                    if (b.x <= b.minX) {
+                        b.x = b.minX;
+                        b.vx = Math.abs(b.vx);
+                    } else if (b.x >= b.maxX) {
+                        b.x = b.maxX;
+                        b.vx = -Math.abs(b.vx);
+                    }
+                }
             }
 
             // Next Stage / Boss Kill checking
-            if(bricks.length === 0 && !boss) {
-                level++; lives++;
-                livesEl.innerText = '❤️'.repeat(Math.min(5, lives));
+            if (bricks.length === 0 && !boss) {
+                level++; lives = Math.min(5, lives + 1);
+                livesEl.innerText = '❤️'.repeat(lives);
                 levelEl.innerText = level;
                 initLevel();
                 balls = [createBall(0, 0, 0, 0, true)];
                 triggerShake(20, 6);
             } else if (boss && boss.hp <= 0) {
-                spawnParticles(boss.x + boss.w/2, boss.y + boss.h/2, '#ff3333', 60);
+                spawnParticles(boss.x + boss.w / 2, boss.y + boss.h / 2, boss.color, 60);
+                createFloatingText(boss.x + boss.w / 2, boss.y + boss.h / 2, `${boss.name} DEFEATED! +1200`, COLORS.gold);
                 score += 1200;
+                scoreEl.innerText = score;
                 triggerShake(45, 12);
-                level++; lives++;
-                livesEl.innerText = '❤️'.repeat(Math.min(5, lives));
+                level++; lives = Math.min(5, lives + 1);
+                livesEl.innerText = '❤️'.repeat(lives);
                 levelEl.innerText = level;
                 initLevel();
                 balls = [createBall(0, 0, 0, 0, true)];
             }
 
             // Update Powerups drop arrays
-            for(let i = powerups.length - 1; i >= 0; i--) {
+            for (let i = powerups.length - 1; i >= 0; i--) {
                 let p = powerups[i]; p.y += p.vy;
                 let hit = checkPaddlePowerup(p, p1Paddle);
                 if (!hit && gameMode === 2) hit = checkPaddlePowerup(p, p2Paddle);
@@ -300,36 +451,37 @@
 
             // Update floating texts UI
             for (let i = floatTexts.length - 1; i >= 0; i--) {
-                let ft = floatTexts[i]; ft.y += ft.vy; ft.alpha -= 0.02;
+                let ft = floatTexts[i]; ft.y += ft.vy; ft.alpha -= 0.018;
                 if (ft.alpha <= 0) floatTexts.splice(i, 1);
             }
 
             // Boss Movement and Action Scripts
-            if (boss) {
-                boss.x += boss.vx;
-                if (boss.x <= 5 || boss.x + boss.w >= canvas.width - 5) boss.vx *= -1;
-                boss.attackTimer++;
-                if (boss.attackTimer > Math.max(25, 65 - (level * 3))) {
-                    boss.attackTimer = 0;
-                    eLasers.push({ x: boss.x + Math.random()*boss.w, y: boss.y + boss.h, vy: 5.5, color: '#ff3333' });
-                }
-            }
+            updateBoss();
 
             // Friendly Projectiles logic
             for (let i = pLasers.length - 1; i >= 0; i--) {
                 let l = pLasers[i]; l.y += l.vy; let hit = false;
-                if (boss && l.y < boss.y + boss.h && l.y > boss.y && l.x > boss.x && l.x < boss.x + boss.w) {
-                    boss.hp -= 0.6; hit = true;
-                    spawnParticles(l.x, l.y, '#00f2ff', 3);
+                if (boss && l.y < boss.y + boss.h && l.y + 14 > boss.y && l.x + 3 > boss.x && l.x < boss.x + boss.w) {
+                    if (boss.shielded) {
+                        hit = true;
+                        spawnParticles(l.x, l.y, COLORS.neon, 4);
+                        createFloatingText(l.x, l.y - 8, "BLOCKED", COLORS.neon);
+                    } else {
+                        boss.hp -= 1; hit = true;
+                        score += 10;
+                        spawnParticles(l.x, l.y, COLORS.neon, 4);
+                    }
                 } else {
                     for (let j = bricks.length - 1; j >= 0; j--) {
                         let b = bricks[j];
-                        if (l.y < b.y + b.h && l.y > b.y && l.x > b.x && l.x < b.x + b.w) {
+                        if (l.y < b.y + b.h && l.y + 14 > b.y && l.x + 3 > b.x && l.x < b.x + b.w) {
                             b.hp -= 1; hit = true;
                             if (b.hp <= 0) {
-                                spawnParticles(b.x + b.w/2, b.y + b.h/2, b.color);
-                                spawnPowerup(b.x + b.w/2, b.y + b.h/2);
+                                spawnParticles(b.x + b.w / 2, b.y + b.h / 2, b.color);
+                                spawnPowerup(b.x + b.w / 2, b.y + b.h / 2);
                                 bricks.splice(j, 1); score += 20 * level;
+                            } else {
+                                score += 5;
                             }
                             break;
                         }
@@ -341,93 +493,109 @@
 
             // Enemy Projectiles logic
             for (let i = eLasers.length - 1; i >= 0; i--) {
-                let l = eLasers[i]; l.y += l.vy;
-                let hitP1 = (l.y + 15 > p1Paddle.y && l.y < p1Paddle.y + p1Paddle.h && l.x > p1Paddle.x && l.x < p1Paddle.x + p1Paddle.w);
-                let hitP2 = (gameMode === 2 && l.y + 15 > p2Paddle.y && l.y < p2Paddle.y + p2Paddle.h && l.x > p2Paddle.x && l.x < p2Paddle.x + p2Paddle.w);
+                let l = eLasers[i];
+                l.x += (l.vx || 0);
+                l.y += l.vy;
+                let hitP1 = (l.y + 16 > p1Paddle.y && l.y < p1Paddle.y + p1Paddle.h && l.x + 4 > p1Paddle.x && l.x < p1Paddle.x + p1Paddle.w);
+                let hitP2 = (gameMode === 2 && l.y + 16 > p2Paddle.y && l.y < p2Paddle.y + p2Paddle.h && l.x + 4 > p2Paddle.x && l.x < p2Paddle.x + p2Paddle.w);
                 
                 if (hitP1 || hitP2) {
                     glitchTimer = 140; triggerShake(15, 7);
-                    createFloatingText(l.x, l.y - 10, "GLITCHED!", 'var(--red)');
-                    spawnParticles(l.x, l.y, '#ff3333', 12);
+                    createFloatingText(l.x, l.y - 10, "GLITCHED!", COLORS.red);
+                    spawnParticles(l.x, l.y, COLORS.red, 12);
                     eLasers.splice(i, 1);
-                } else if (l.y > canvas.height) { eLasers.splice(i, 1); }
+                } else if (l.y > canvas.height || l.x < 0 || l.x > canvas.width) {
+                    eLasers.splice(i, 1);
+                }
             }
 
             // Primary Ball Physics Engine
-            for(let i = balls.length - 1; i >= 0; i--) {
+            for (let i = balls.length - 1; i >= 0; i--) {
                 let ball = balls[i];
-                if(ball.attached) {
-                    ball.x = p1Paddle.x + p1Paddle.w/2; ball.y = p1Paddle.y - ball.r;
+                ball.speed = baseSpeed + (level * 0.35);
+
+                if (ball.attached) {
+                    const anchorPaddle = (gameMode === 2 && i % 2 === 1) ? p2Paddle : p1Paddle;
+                    ball.x = anchorPaddle.x + anchorPaddle.w / 2;
+                    ball.y = anchorPaddle.y - ball.r;
                 } else {
-                    ball.trail.push({x: ball.x, y: ball.y});
-                    if(ball.trail.length > 7) ball.trail.shift();
+                    ball.trail.push({ x: ball.x, y: ball.y });
+                    if (ball.trail.length > 7) ball.trail.shift();
                     
                     ball.x += ball.vx; ball.y += ball.vy;
 
                     // Side-wall dynamic bounces
-                    if(ball.x + ball.r > canvas.width || ball.x - ball.r < 0) {
+                    if (ball.x + ball.r > canvas.width || ball.x - ball.r < 0) {
                         ball.vx *= -1; 
                         ball.x = ball.x < ball.r ? ball.r : canvas.width - ball.r;
                     }
-                    if(ball.y - ball.r < 0) { 
-                        ball.vy *= -1; ball.y = ball.r; 
+                    if (ball.y - ball.r < 0) { 
+                        ball.vy = Math.abs(ball.vy); ball.y = ball.r; 
                     }
 
                     // P1 Reflection Mapping
-                    if(ball.y + ball.r > p1Paddle.y && ball.y - ball.r < p1Paddle.y + p1Paddle.h && ball.x > p1Paddle.x && ball.x < p1Paddle.x + p1Paddle.w) {
+                    if (ball.y + ball.r > p1Paddle.y && ball.y - ball.r < p1Paddle.y + p1Paddle.h && ball.x + ball.r > p1Paddle.x && ball.x - ball.r < p1Paddle.x + p1Paddle.w) {
                         if (ball.vy > 0) {
-                            let hitPos = (ball.x - (p1Paddle.x + p1Paddle.w/2)) / (p1Paddle.w/2);
-                            let paddleSpeed = (p1Paddle.x - p1Paddle.prevX) * 0.4;
-                            ball.vx = (hitPos * ball.speed * 0.8) + paddleSpeed;
-                            ball.vy = -Math.abs(Math.cos(hitPos) * ball.speed); 
+                            let hitPos = Math.max(-0.85, Math.min(0.85, (ball.x - (p1Paddle.x + p1Paddle.w / 2)) / (p1Paddle.w / 2)));
+                            setBallVelocity(ball, hitPos * 1.05);
                             ball.y = p1Paddle.y - ball.r;
                             triggerShake(4, 2);
                         }
                     }
                     
                     // P2 Reflection Mapping
-                    if(gameMode === 2 && ball.y + ball.r > p2Paddle.y && ball.y - ball.r < p2Paddle.y + p2Paddle.h && ball.x > p2Paddle.x && ball.x < p2Paddle.x + p2Paddle.w) {
+                    if (gameMode === 2 && ball.y + ball.r > p2Paddle.y && ball.y - ball.r < p2Paddle.y + p2Paddle.h && ball.x + ball.r > p2Paddle.x && ball.x - ball.r < p2Paddle.x + p2Paddle.w) {
                         if (ball.vy > 0) {
-                            let hitPos = (ball.x - (p2Paddle.x + p2Paddle.w/2)) / (p2Paddle.w/2);
-                            let paddleSpeed = (p2Paddle.x - p2Paddle.prevX) * 0.4;
-                            ball.vx = (hitPos * ball.speed * 0.8) + paddleSpeed;
-                            ball.vy = -Math.abs(Math.cos(hitPos) * ball.speed); 
+                            let hitPos = Math.max(-0.85, Math.min(0.85, (ball.x - (p2Paddle.x + p2Paddle.w / 2)) / (p2Paddle.w / 2)));
+                            setBallVelocity(ball, hitPos * 1.05);
                             ball.y = p2Paddle.y - ball.r;
                             triggerShake(4, 2);
                         }
                     }
                     
                     // Shield Floor Bounce
-                    if (ball.y + ball.r > canvas.height - 10 && shieldActive) {
-                        ball.vy = -Math.abs(ball.speed); ball.y = canvas.height - 15 - ball.r;
+                    if (ball.y + ball.r > canvas.height - 8 && shieldActive) {
+                        ball.vy = -Math.abs(ball.speed); ball.y = canvas.height - 12 - ball.r;
                         shieldActive = false; triggerShake(12, 5);
-                        spawnParticles(ball.x, canvas.height-5, '#00f2ff', 18);
+                        createFloatingText(ball.x, canvas.height - 24, "SHIELD USED", COLORS.gold);
+                        spawnParticles(ball.x, canvas.height - 5, COLORS.neon, 18);
                     }
                     
-                    if(ball.y > canvas.height) balls.splice(i, 1);
+                    if (ball.y - ball.r > canvas.height) balls.splice(i, 1);
                 }
             }
 
             // Life cycle down checking
-            if(balls.length === 0) {
+            if (balls.length === 0) {
                 lives--; triggerShake(25, 9); laserTimer = 0; shieldActive = false; glitchTimer = 0;
+                p1Paddle.targetW = p1Paddle.baseW; p2Paddle.targetW = p2Paddle.baseW;
                 livesEl.innerText = '❤️'.repeat(Math.max(0, lives));
-                if(lives <= 0) gameOver();
+                if (lives <= 0) gameOver();
                 else balls.push(createBall(0, 0, 0, 0, true));
             }
 
             // Brick and Boss Intersection handling loops
-            for(let ball of balls) {
-                if(ball.attached) continue;
+            for (let ball of balls) {
+                if (ball.attached) continue;
                 if (boss) {
                     let closestX = Math.max(boss.x, Math.min(ball.x, boss.x + boss.w));
                     let closestY = Math.max(boss.y, Math.min(ball.y, boss.y + boss.h));
-                    if ((ball.x - closestX)**2 + (ball.y - closestY)**2 < ball.r**2) {
-                        ball.vy *= -1; boss.hp -= 1; score += 15;
-                        scoreEl.innerText = score;
+                    let dX = ball.x - closestX, dY = ball.y - closestY;
+                    if ((dX * dX) + (dY * dY) < (ball.r * ball.r)) {
+                        let oX = ball.r - Math.abs(dX), oY = ball.r - Math.abs(dY);
+                        if (oX < oY) { ball.vx *= -1; ball.x += (dX > 0) ? oX : -oX; }
+                        else { ball.vy *= -1; ball.y += (dY > 0) ? oY : -oY; }
+
+                        if (boss.shielded) {
+                            spawnParticles(closestX, closestY, COLORS.neon, 6);
+                            createFloatingText(closestX, closestY - 10, "SHIELDED!", COLORS.neon);
+                        } else {
+                            boss.hp -= 1; score += 15;
+                            scoreEl.innerText = score;
+                            spawnParticles(closestX, closestY, boss.color, 6);
+                            if (Math.random() < 0.15) spawnPowerup(closestX, closestY);
+                        }
                         triggerShake(6, 4);
-                        spawnParticles(closestX, closestY, '#ff3333', 6);
-                        if (Math.random() < 0.15) spawnPowerup(closestX, closestY);
                         continue;
                     }
                 }
@@ -443,10 +611,10 @@
                         else { ball.vy *= -1; ball.y += (dY > 0) ? oY : -oY; }
                         
                         b.hp--;
-                        if(b.hp <= 0) {
-                            spawnParticles(b.x + b.w/2, b.y + b.h/2, b.color);
-                            spawnPowerup(b.x + b.w/2, b.y + b.h/2);
-                            bricks.splice(i, 1); triggerShake(5, 3); score += 20 * level;
+                        if (b.hp <= 0) {
+                            spawnParticles(b.x + b.w / 2, b.y + b.h / 2, b.color);
+                            spawnPowerup(b.x + b.w / 2, b.y + b.h / 2);
+                            bricks.splice(i, 1); triggerShake(5, 3); score += (b.moving ? 30 : 20) * level;
                         } else { 
                             score += 5; 
                         }
@@ -458,7 +626,7 @@
             // Burst Particle updates
             for (let i = particles.length - 1; i >= 0; i--) {
                 let p = particles[i]; p.x += p.vx; p.y += p.vy; p.life -= p.decay;
-                if(p.life <= 0) particles.splice(i, 1);
+                if (p.life <= 0) particles.splice(i, 1);
             }
             
             p1Paddle.prevX = p1Paddle.x; p2Paddle.prevX = p2Paddle.x;
@@ -469,7 +637,7 @@
             ctx.save();
             
             // Evaluated screen shake
-            if(shakeTime > 0) {
+            if (shakeTime > 0) {
                 let currentIntensity = (shakeTime / 30) * maxShakeIntensity;
                 ctx.translate((Math.random() - 0.5) * currentIntensity, (Math.random() - 0.5) * currentIntensity);
                 shakeTime--;
@@ -477,7 +645,7 @@
 
             // Shield floor baseline draw
             if (shieldActive) {
-                ctx.fillStyle = '#00f2ff'; ctx.globalAlpha = 0.4 + Math.sin(Date.now() / 80) * 0.2;
+                ctx.fillStyle = COLORS.neon; ctx.globalAlpha = 0.4 + Math.sin(Date.now() / 80) * 0.2;
                 ctx.fillRect(0, canvas.height - 8, canvas.width, 8); ctx.globalAlpha = 1;
             }
 
@@ -486,7 +654,15 @@
                 ctx.fillStyle = b.color; 
                 ctx.globalAlpha = (b.hp / b.maxHp) * 0.7 + 0.3; 
                 ctx.fillRect(b.x, b.y, b.w, b.h);
-                ctx.strokeStyle = 'rgba(255,255,255,0.2)'; ctx.lineWidth = 1; ctx.strokeRect(b.x, b.y, b.w, b.h);
+                ctx.strokeStyle = b.moving ? '#ffffff' : 'rgba(255,255,255,0.2)';
+                ctx.lineWidth = b.moving ? 1.5 : 1;
+                ctx.strokeRect(b.x, b.y, b.w, b.h);
+                if (b.moving) {
+                    ctx.globalAlpha = 0.85;
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = "bold 9px Courier New";
+                    ctx.fillText(b.vx > 0 ? ">>" : "<<", b.x + b.w / 2 - 7, b.y + 12);
+                }
             });
             ctx.globalAlpha = 1;
 
@@ -494,18 +670,30 @@
             if (boss) {
                 ctx.fillStyle = boss.color; ctx.shadowBlur = 20; ctx.shadowColor = boss.color;
                 ctx.fillRect(boss.x, boss.y, boss.w, boss.h);
+                ctx.fillStyle = '#fff';
+                ctx.font = "bold 11px Courier New";
+                ctx.textAlign = "center";
+                ctx.fillText(boss.name, boss.x + boss.w / 2, boss.y + boss.h / 2 + 4);
+                ctx.textAlign = "left";
+
+                if (boss.shielded) {
+                    ctx.strokeStyle = COLORS.neon;
+                    ctx.lineWidth = 3;
+                    ctx.strokeRect(boss.x - 4, boss.y - 4, boss.w + 8, boss.h + 8);
+                }
+
                 // Health bar container frame
-                ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fillRect(boss.x, boss.y - 12, boss.w, 5);
-                ctx.fillStyle = '#ff3333'; ctx.fillRect(boss.x, boss.y - 12, boss.w * (boss.hp / boss.maxHp), 5);
+                ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(boss.x, boss.y - 12, boss.w, 6);
+                ctx.fillStyle = COLORS.red; ctx.fillRect(boss.x, boss.y - 12, boss.w * Math.max(0, boss.hp / boss.maxHp), 6);
                 ctx.shadowBlur = 0;
             }
 
             // Floating Power-up Pill Model draws
             powerups.forEach(p => {
-                let color = 'var(--neon)';
-                if (p.type === 'L') color = 'var(--red)';
-                else if (p.type === 'S') color = 'var(--gold)';
-                else if (p.type === 'M') color = 'var(--pink)';
+                let color = COLORS.neon;
+                if (p.type === 'L') color = COLORS.red;
+                else if (p.type === 'S') color = COLORS.gold;
+                else if (p.type === 'M') color = COLORS.pink;
                 
                 ctx.fillStyle = color; ctx.shadowBlur = 10; ctx.shadowColor = color;
                 ctx.beginPath(); ctx.roundRect(p.x, p.y, p.w, p.h, 4); ctx.fill();
@@ -518,22 +706,22 @@
             eLasers.forEach(l => { ctx.fillStyle = l.color; ctx.fillRect(l.x, l.y, 4, 16); });
 
             // P1 Interactive Paddle Object draw
-            let p1x = p1Paddle.x + (glitchTimer > 0 ? (Math.random()-0.5)*8 : 0);
-            ctx.fillStyle = glitchTimer > 0 ? '#ff3333' : p1Paddle.color;
+            let p1x = p1Paddle.x + (glitchTimer > 0 ? (Math.random() - 0.5) * 8 : 0);
+            ctx.fillStyle = glitchTimer > 0 ? COLORS.red : p1Paddle.color;
             ctx.shadowBlur = 15; ctx.shadowColor = ctx.fillStyle;
             ctx.fillRect(p1x, p1Paddle.y, p1Paddle.w, p1Paddle.h);
             if (laserTimer > 0) {
-                ctx.fillStyle = '#ff3333'; ctx.fillRect(p1x + 2, p1Paddle.y - 4, 6, 4); ctx.fillRect(p1x + p1Paddle.w - 8, p1Paddle.y - 4, 6, 4);
+                ctx.fillStyle = COLORS.red; ctx.fillRect(p1x + 2, p1Paddle.y - 4, 6, 4); ctx.fillRect(p1x + p1Paddle.w - 8, p1Paddle.y - 4, 6, 4);
             }
 
             // P2 Interactive Paddle Object draw
             if (gameMode === 2) {
-                let p2x = p2Paddle.x + (glitchTimer > 0 ? (Math.random()-0.5)*8 : 0);
-                ctx.fillStyle = glitchTimer > 0 ? '#ff3333' : p2Paddle.color;
+                let p2x = p2Paddle.x + (glitchTimer > 0 ? (Math.random() - 0.5) * 8 : 0);
+                ctx.fillStyle = glitchTimer > 0 ? COLORS.red : p2Paddle.color;
                 ctx.shadowBlur = 15; ctx.shadowColor = ctx.fillStyle;
                 ctx.fillRect(p2x, p2Paddle.y, p2Paddle.w, p2Paddle.h);
                 if (laserTimer > 0) {
-                    ctx.fillStyle = '#ff3333'; ctx.fillRect(p2x + 2, p2Paddle.y - 4, 6, 4); ctx.fillRect(p2x + p2Paddle.w - 8, p2Paddle.y - 4, 6, 4);
+                    ctx.fillStyle = COLORS.red; ctx.fillRect(p2x + 2, p2Paddle.y - 4, 6, 4); ctx.fillRect(p2x + p2Paddle.w - 8, p2Paddle.y - 4, 6, 4);
                 }
             }
             ctx.shadowBlur = 0;
@@ -542,7 +730,7 @@
             balls.forEach(ball => {
                 ball.trail.forEach((pos, index) => {
                     ctx.globalAlpha = (index / ball.trail.length) * 0.35;
-                    ctx.fillStyle = ball.attached ? 'transparent' : 'var(--neon)'; 
+                    ctx.fillStyle = ball.attached ? 'transparent' : COLORS.neon; 
                     ctx.beginPath(); ctx.arc(pos.x, pos.y, ball.r, 0, Math.PI * 2); ctx.fill();
                 });
                 ctx.globalAlpha = 1; ctx.fillStyle = '#fff'; ctx.shadowBlur = 12; ctx.shadowColor = '#fff';
@@ -591,9 +779,10 @@
             gameMode = mode;
             score = 0; lives = 3; level = 1; active = true;
             
-            p1Paddle.targetW = p1Paddle.w = 80; p2Paddle.targetW = p2Paddle.w = 80;
-            p1Paddle.x = 240 - p1Paddle.w/2;
-            p2Paddle.x = 320;
+            p1Paddle.targetW = p1Paddle.w = p1Paddle.baseW;
+            p2Paddle.targetW = p2Paddle.w = p2Paddle.baseW;
+            p1Paddle.x = (gameMode === 2 ? 120 : 240) - p1Paddle.w / 2;
+            p2Paddle.x = 360 - p2Paddle.w / 2;
             
             laserTimer = 0; glitchTimer = 0; shieldActive = false;
             scoreEl.innerText = score; levelEl.innerText = level; livesEl.innerText = "❤️❤️❤️";
@@ -610,15 +799,15 @@
             if (gameMode === 2 || !active) return; // Cursor control locks down in local 2P Mode
             const rect = canvas.getBoundingClientRect();
             const gameX = (clientX - rect.left) * (canvas.width / rect.width);
-            p1Paddle.x = gameX - p1Paddle.w/2;
-            if(p1Paddle.x < 0) p1Paddle.x = 0;
-            if(p1Paddle.x + p1Paddle.w > canvas.width) p1Paddle.x = canvas.width - p1Paddle.w;
+            p1Paddle.x = gameX - p1Paddle.w / 2;
+            if (p1Paddle.x < 0) p1Paddle.x = 0;
+            if (p1Paddle.x + p1Paddle.w > canvas.width) p1Paddle.x = canvas.width - p1Paddle.w;
         }
 
         window.addEventListener('mousemove', e => movePaddle(e.clientX));
         window.addEventListener('touchmove', e => { 
-            if(gameMode !== 2) { e.preventDefault(); movePaddle(e.touches[0].clientX); }
-        }, {passive: false});
+            if (gameMode !== 2) { e.preventDefault(); movePaddle(e.touches[0].clientX); }
+        }, { passive: false });
 
         window.addEventListener('keydown', e => {
             if (e.key === 'a' || e.key === 'A') keys.p1Left = true;
@@ -636,12 +825,11 @@
         });
 
         function launchBall() {
-            if(!active) return;
+            if (!active) return;
             balls.forEach(ball => {
-                if(ball.attached) {
+                if (ball.attached) {
                     ball.attached = false;
-                    ball.vx = (Math.random() - 0.5) * ball.speed * 0.9;
-                    ball.vy = -ball.speed;
+                    setBallVelocity(ball, (Math.random() - 0.5) * 0.85);
                 }
             });
         }
